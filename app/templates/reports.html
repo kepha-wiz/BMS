@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h1 class="mb-4">Reports</h1>
+
+<div class="card mb-4">
+    <div class="card-header">
+        <h5>Generate Report</h5>
+    </div>
+    <div class="card-body">
+        <form method="POST" action="{{ url_for('main.generate_report') }}">
+            {{ form.hidden_tag() }}
+            <div class="form-row">
+                <div class="form-group col-md-5">
+                    {{ form.start_date.label(class="form-control-label") }}
+                    {{ form.start_date(class="form-control") }}
+                    {% if form.start_date.errors %}
+                    <div class="invalid-feedback d-block">
+                        {% for error in form.start_date.errors %}
+                        <span>{{ error }}</span>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                </div>
+                <div class="form-group col-md-5">
+                    {{ form.end_date.label(class="form-control-label") }}
+                    {{ form.end_date(class="form-control") }}
+                    {% if form.end_date.errors %}
+                    <div class="invalid-feedback d-block">
+                        {% for error in form.end_date.errors %}
+                        <span>{{ error }}</span>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                </div>
+                <div class="form-group col-md-2 d-flex align-items-end">
+                    {{ form.submit(class="btn btn-primary btn-block") }}
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% if report_generated %}
+<div class="row">
+    <div class="col-md-6 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <h5>Sales Summary</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <p><strong>Total Sales:</strong> UGX {{ "%.0f"|format(total_sales) }}</p>
+                        <p><strong>Total Profit:</strong> UGX {{ "%.0f"|format(total_profit) }}</p>
+                    </div>
+                    <div class="col-md-6">
+                        <p><strong>Average Daily Sales:</strong> UGX {{ "%.0f"|format(avg_daily_sales) }}</p>
+                        <p><strong>Profit Margin:</strong> 
+                            {% if total_sales > 0 %}
+                            {{ "%.1f"|format((total_profit / total_sales) * 100) }}%
+                            {% else %}
+                            0%
+                            {% endif %}
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <h5>Top Products</h5>
+            </div>
+            <div class="card-body">
+                {% if top_products %}
+                <div class="table-responsive">
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>Product</th>
+                                <th>Quantity</th>
+                                <th>Sales</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for product in top_products %}
+                            <tr>
+                                <td>{{ product.name }}</td>
+                                <td>{{ product.total_quantity }}</td>
+                                <td>UGX {{ "%.0f"|format(product.total_sales) }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p>No sales data available for the selected period.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h5>Sales Chart</h5>
+    </div>
+    <div class="card-body">
+        <div id="chartLoading" class="text-center">
+            <div class="spinner-border" role="status">
+                <span class="sr-only">Loading...</span>
+            </div>
+            <p class="mt-2">Loading chart data...</p>
+        </div>
+        <canvas id="salesChart" height="100" style="display: none;"></canvas>
+        <div id="chartError" class="alert alert-danger" style="display: none;">
+            Failed to load chart data. Please try again.
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if report_generated %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    $(document).ready(function() {
+        // Format dates properly for API call
+        const startDate = '{{ form.start_date.data.isoformat() if form.start_date.data else "" }}';
+        const endDate = '{{ form.end_date.data.isoformat() if form.end_date.data else "" }}';
+        
+        // Calculate days between dates
+        let days = 30; // Default to 30 days
+        if (startDate && endDate) {
+            const start = new Date(startDate);
+            const end = new Date(endDate);
+            const diffTime = Math.abs(end - start);
+            days = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+        }
+        
+        // Fetch sales data from API
+        $.get(`/api/sales_data?days=${days}`, function(data) {
+            $('#chartLoading').hide();
+            $('#salesChart').show();
+            
+            const labels = Object.keys(data);
+            const salesData = labels.map(label => data[label].sales || 0);
+            const profitData = labels.map(label => data[label].profit || 0);
+            
+            const ctx = document.getElementById('salesChart').getContext('2d');
+            const salesChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: 'Sales',
+                            data: salesData,
+                            backgroundColor: 'rgba(54, 162, 235, 0.2)',
+                            borderColor: 'rgba(54, 162, 235, 1)',
+                            borderWidth: 1,
+                            fill: true,
+                            tension: 0.4
+                        },
+                        {
+                            label: 'Profit',
+                            data: profitData,
+                            backgroundColor: 'rgba(75, 192, 192, 0.2)',
+                            borderColor: 'rgba(75, 192, 192, 1)',
+                            borderWidth: 1,
+                            fill: true,
+                            tension: 0.4
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            ticks: {
+                                callback: function(value) {
+                                    return 'UGX ' + value.toLocaleString();
+                                }
+                            }
+                        }
+                    },
+                    plugins: {
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed.y !== null) {
+                                        label += 'UGX ' + context.parsed.y.toLocaleString();
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        })
+        .fail(function() {
+            $('#chartLoading').hide();
+            $('#chartError').show();
+        });
+    });
+</script>
+{% endif %}
+{% endblock %}
